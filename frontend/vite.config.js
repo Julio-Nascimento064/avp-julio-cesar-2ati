@@ -10,4 +10,10 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()] }),
     tailwindcss()
   ],
+  server: {
+    proxy: {
+      '/filmes': 'http://localhost:3000',
+      '/usuarios': 'http://localhost:3000',
+    },
+  },
 })
