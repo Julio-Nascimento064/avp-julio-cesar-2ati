@@ -1,9 +1,40 @@
-import filmes from "../data/filmes.js";
 import * as filmesModel from "../models/filmesModel.js";
 
-export async function obterFilmePorId(req, res) {
-  const filmes = await filmesModel.listar();
+const CAMPOS_PERMITIDOS = ["titulo", "diretor", "anoLancamento", "personagemPrincipal"];
 
+function lerId(req) {
+  const id = Number(req.params.id);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function validarCampos({ titulo, diretor, anoLancamento, personagemPrincipal }) {
+  if (titulo !== undefined && (typeof titulo !== "string" || titulo.length > 100)) {
+    return "Título inválido (até 100 caracteres)";
+  }
+  if (diretor !== undefined && (typeof diretor !== "string" || diretor.length > 100)) {
+    return "Diretor inválido (até 100 caracteres)";
+  }
+  if (personagemPrincipal !== undefined && (typeof personagemPrincipal !== "string" || personagemPrincipal.length > 100)) {
+    return "Personagem principal inválido (até 100 caracteres)";
+  }
+  if (anoLancamento !== undefined && !/^\d{4}$/.test(String(anoLancamento))) {
+    return "Ano de lançamento deve ter 4 dígitos";
+  }
+  return null;
+}
+
+export async function obterTodosFilmes(req, res) {
+  const filmes = await filmesModel.listar();
+  res.json(filmes);
+}
+
+export async function obterFilmePorId(req, res) {
+  const id = lerId(req);
+  if (id === null) {
+    return res.status(400).json({ mensagem: "ID inválido" });
+  }
+
+  const filme = await filmesModel.obterFilmePorId(id);
   if (!filme) {
     return res.status(404).json({ mensagem: "Filme não encontrado" });
   }
@@ -11,58 +42,71 @@ export async function obterFilmePorId(req, res) {
   res.json(filme);
 }
 
-export async function obterTodosFilmes(req, res) {
-  res.json(await filmesModel.listar());
-}
-
-export async function adicionarFilme(req, res){
+export async function adicionarFilme(req, res) {
   const { titulo, diretor, anoLancamento, personagemPrincipal } = req.body;
 
   if (!titulo || !diretor || !anoLancamento || !personagemPrincipal) {
     return res.status(400).json({ mensagem: "Todos os campos do filme são obrigatórios" });
   }
 
-  const novoFilme = {
-    id: filmes.length ? Math.max(...filmes.map((filme) => filme.id)) + 1 : 1,
+  const erro = validarCampos({ titulo, diretor, anoLancamento, personagemPrincipal });
+  if (erro) {
+    return res.status(400).json({ mensagem: erro });
+  }
+
+  const novoFilme = await filmesModel.criar({
     titulo,
     diretor,
-    anoLancamento,
-    personagemPrincipal
-  };
+    anoLancamento: String(anoLancamento),
+    personagemPrincipal,
+  });
 
-  filmes.push(novoFilme);
   res.status(201).json(novoFilme);
 }
 
-export async function atualizarFilme (req, res)  {
-  const id = Number(req.params.id);
-  const filme = await filmesModel.obterFilmePorId(id);
+export async function atualizarFilme(req, res) {
+  const id = lerId(req);
+  if (id === null) {
+    return res.status(400).json({ mensagem: "ID inválido" });
+  }
 
+  const filme = await filmesModel.obterFilmePorId(id);
   if (!filme) {
     return res.status(404).json({ mensagem: "Filme não encontrado" });
   }
 
-  const camposPermitidos = ["titulo", "diretor", "anoLancamento", "personagemPrincipal"];
   const camposRecebidos = Object.keys(req.body);
-  const camposInvalidos = camposRecebidos.some((campo) => !camposPermitidos.includes(campo));
+  const camposInvalidos = camposRecebidos.some((campo) => !CAMPOS_PERMITIDOS.includes(campo));
 
   if (!camposRecebidos.length || camposInvalidos) {
     return res.status(400).json({ mensagem: "Informe pelo menos um campo válido para atualizar" });
   }
 
-  filmes[indice] = { ...filmes[indice], ...req.body };
+  const erro = validarCampos(req.body);
+  if (erro) {
+    return res.status(400).json({ mensagem: erro });
+  }
 
-  res.json(filmes[indice]);
+  const dados = { ...req.body };
+  if (dados.anoLancamento !== undefined) {
+    dados.anoLancamento = String(dados.anoLancamento);
+  }
+
+  const filmeAtualizado = await filmesModel.editar(id, dados);
+  res.json(filmeAtualizado);
 }
 
-export function removerFilme(req, res) {
-  const id = Number(req.params.id);
-  const indice = filmes.findIndex((filme) => filme.id === id);
+export async function removerFilme(req, res) {
+  const id = lerId(req);
+  if (id === null) {
+    return res.status(400).json({ mensagem: "ID inválido" });
+  }
 
-  if (indice === -1) {
+  const filme = await filmesModel.obterFilmePorId(id);
+  if (!filme) {
     return res.status(404).json({ mensagem: "Filme não encontrado" });
   }
 
-  const [filmeRemovido] = filmes.splice(indice, 1);
-  res.json({ mensagem: "Filme removido com sucesso", filme: filmeRemovido });
+  await filmesModel.remover(id);
+  res.json({ mensagem: "Filme removido com sucesso", filme });
 }
